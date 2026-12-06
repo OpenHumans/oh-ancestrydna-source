@@ -7,6 +7,8 @@ import markdown
 import vcr
 import json
 from io import BytesIO
+from unittest import mock
+from urllib.parse import parse_qs, urlparse
 
 
 class AboutPageTestCase(TestCase):
@@ -89,11 +91,33 @@ class LoginTestCase(TestCase):
         c = Client()
         self.assertEqual(0,
                          OpenHumansMember.objects.all().count())
-        response = c.get("/complete", {'code': 'mytestcode'})
+        login = c.get("/login")
+        state = parse_qs(urlparse(login['Location']).query)['state'][0]
+        response = c.get("/complete", {'code': 'mytestcode', 'state': state})
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'main/complete.html')
         self.assertEqual(1,
                          OpenHumansMember.objects.all().count())
+
+    def test_login_sends_a_session_state(self):
+        c = Client()
+        response = c.get("/login")
+        state = parse_qs(urlparse(response['Location']).query)['state'][0]
+        self.assertEqual(state, c.session['oh_oauth2_state'])
+
+    def test_complete_without_this_sessions_state_does_not_log_in(self):
+        """
+        A code someone else obtained cannot sign this browser in: the code is
+        never exchanged unless the state is the one this session started.
+        """
+        c = Client()
+        c.get("/login")
+        with mock.patch('main.views.login_member') as login_member:
+            for params in ({'code': 'attacker'},
+                           {'code': 'attacker', 'state': 'forged'}):
+                response = c.get("/complete", params)
+                self.assertEqual(response.status_code, 302)
+        login_member.assert_not_called()
 
     def test_log_out_logged_out(self):
         """

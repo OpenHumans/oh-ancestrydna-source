@@ -1,5 +1,7 @@
 import json
 import logging
+import secrets
+from urllib.parse import urlencode
 try:
     from urllib2 import HTTPError
 except ImportError:
@@ -8,6 +10,7 @@ except ImportError:
 from django.conf import settings
 from django.contrib.auth import login, logout
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.contrib import messages
 from django.utils.safestring import mark_safe
 from django.core.serializers import serialize
@@ -150,7 +153,7 @@ def index(request):
     """
     proj_config = ProjectConfiguration.objects.get(id=1)
     file_num = FileMetaData.objects.all().count()
-    auth_url = set_auth_url(proj_config)
+    auth_url = reverse('login')
     if not proj_config.oh_client_secret or \
        not proj_config.oh_client_id or \
        not file_num:
@@ -189,6 +192,23 @@ def overview(request):
     return redirect('index')
 
 
+def oh_login(request):
+    """
+    Start an Open Humans login with a state this session holds, so /complete
+    only finishes a login this browser started.
+    """
+    proj_config = ProjectConfiguration.objects.get(id=1)
+    state = secrets.token_urlsafe(32)
+    request.session['oh_oauth2_state'] = state
+    return redirect(set_auth_url(proj_config) + '&' + urlencode({'state': state}))
+
+
+def oauth_state_matches(request):
+    expected = request.session.pop('oh_oauth2_state', None)
+    state = request.GET.get('state') or ''
+    return bool(expected) and secrets.compare_digest(state, expected)
+
+
 def login_member(request):
     code = request.GET.get('code', '')
     oh_member = oh_code_to_member(code=code)
@@ -208,6 +228,9 @@ def complete(request):
     proj_config = ProjectConfiguration.objects.get(id=1)
 
     if request.method == 'GET':
+        if not oauth_state_matches(request):
+            messages.warning(request, 'Logging in did not finish. Please log in again.')
+            return redirect('/')
         login_member(request)
         if not request.user.is_authenticated:
             logger.debug('Invalid code exchange. User returned to start page.')

@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     re_path(r'^$', views.index, name='index'),
+    re_path(r'^login/?$', views.oh_login, name='login'),
     re_path(r'^complete/?$', views.complete, name='complete'),
     re_path(r'^logout/?$', views.logout_user, name='logout'),
     re_path(r'^overview/?$', views.overview, name='overview'),
